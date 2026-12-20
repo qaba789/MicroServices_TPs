@@ -1,11 +1,11 @@
 client,produitId,quantite,montant
-Societe Atlas,1,2,59.80
-Librairie Al Qalam,2,10,155.00
-Cafe Central,3,1,1899.00
-Ecole Ibn Sina,4,3,1047.00
-Pharmacie Nour,5,1,8999.00
-Garage Amal,1,0,0.00
-Hotel Oasis,2,-3,-46.50
-Boutique Yasmine,abc,2,31.00
-Imprimerie Rif,4,2,698.00
-Clinique Atlas,3,5,9495.00
+Client 1,1,2,59.80
+Client 2,2,10,155.00
+Client 3,3,1,1899.00
+Client 4,4,3,1047.00
+Client 5,5,1,8999.00
+Client 6,1,0,0.00
+Client 7,2,-3,-46.50
+Client 8,abc,2,31.00
+Client 9,4,2,698.00
+Client 10,3,5,9495.00

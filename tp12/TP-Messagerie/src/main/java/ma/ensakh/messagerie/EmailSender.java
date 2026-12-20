@@ -19,20 +19,14 @@ import java.util.Properties;
 
 public class EmailSender {
 
-    private final MailConfig config;
-
-    public EmailSender(MailConfig config) {
-        this.config = config;
-    }
-
-    private Session creerSession() {
+    private static Session creerSession() {
         Properties proprietes = new Properties();
-        proprietes.put("mail.smtp.host", config.get("smtp.host"));
-        proprietes.put("mail.smtp.port", config.get("smtp.port"));
+        proprietes.put("mail.smtp.host", MailConfig.get("smtp.host"));
+        proprietes.put("mail.smtp.port", MailConfig.get("smtp.port"));
         proprietes.put("mail.smtp.auth", "true");
         proprietes.put("mail.smtp.starttls.enable", "true");
-        String utilisateur = config.get("mail.username");
-        String motDePasse = config.get("mail.password");
+        String utilisateur = MailConfig.get("mail.username");
+        String motDePasse = MailConfig.get("mail.password");
         return Session.getInstance(proprietes, new Authenticator() {
             @Override
             protected PasswordAuthentication getPasswordAuthentication() {
@@ -41,25 +35,38 @@ public class EmailSender {
         });
     }
 
-    public boolean envoyerTexte(String destinataires, String objet, String contenu) {
+    public static boolean envoyerTexte(String destinataires, String objet, String contenu) {
         return envoyerTexte(destinataires, null, objet, contenu);
     }
 
-    public boolean envoyerTexte(String destinataires, String copie, String objet, String contenu) {
-        return envoyer(destinataires, copie, objet, message -> message.setText(contenu, "utf-8"));
+    public static boolean envoyerTexte(String destinataires, String copie, String objet, String contenu) {
+        try {
+            MimeMessage message = creerMessage(destinataires, copie, objet);
+            message.setText(contenu, "utf-8");
+            return envoyer(message);
+        } catch (MessagingException e) {
+            return afficherErreur(e);
+        }
     }
 
-    public boolean envoyerHtml(String destinataires, String objet, String html) {
-        return envoyer(destinataires, null, objet, message -> message.setContent(html, "text/html; charset=utf-8"));
+    public static boolean envoyerHtml(String destinataires, String objet, String html) {
+        try {
+            MimeMessage message = creerMessage(destinataires, null, objet);
+            message.setContent(html, "text/html; charset=utf-8");
+            return envoyer(message);
+        } catch (MessagingException e) {
+            return afficherErreur(e);
+        }
     }
 
-    public boolean envoyerAvecPiece(String destinataires, String objet, String contenu, String cheminFichier) {
+    public static boolean envoyerAvecPiece(String destinataires, String objet, String contenu, String cheminFichier) {
         File fichier = new File(cheminFichier);
         if (!fichier.isFile()) {
             System.out.println("Erreur : fichier introuvable (" + cheminFichier + "), aucun email envoyé");
             return false;
         }
-        return envoyer(destinataires, null, objet, message -> {
+        try {
+            MimeMessage message = creerMessage(destinataires, null, objet);
             MimeBodyPart texte = new MimeBodyPart();
             texte.setText(contenu, "utf-8");
             MimeBodyPart piece = new MimeBodyPart();
@@ -69,31 +76,36 @@ public class EmailSender {
             multipart.addBodyPart(texte);
             multipart.addBodyPart(piece);
             message.setContent(multipart);
-        });
-    }
-
-    private interface Contenu {
-        void remplir(MimeMessage message) throws MessagingException;
-    }
-
-    private boolean envoyer(String destinataires, String copie, String objet, Contenu contenu) {
-        try {
-            MimeMessage message = new MimeMessage(creerSession());
-            message.setFrom(new InternetAddress(config.get("mail.username")));
-            message.setRecipients(Message.RecipientType.TO, adresses(destinataires));
-            if (copie != null && !copie.isBlank()) {
-                message.setRecipients(Message.RecipientType.CC, adresses(copie));
-            }
-            message.setSubject(objet, "utf-8");
-            contenu.remplir(message);
-            Transport.send(message);
-            System.out.println("Email envoyé avec succès : " + objet);
-            return true;
-        } catch (AddressException e) {
-            System.out.println("Erreur : adresse invalide (" + e.getRef() + ")");
-        } catch (AuthenticationFailedException e) {
-            System.out.println("Erreur : authentification refusée, vérifiez mail.username et mail.password");
+            return envoyer(message);
         } catch (MessagingException e) {
+            return afficherErreur(e);
+        }
+    }
+
+    private static MimeMessage creerMessage(String destinataires, String copie, String objet)
+            throws MessagingException {
+        MimeMessage message = new MimeMessage(creerSession());
+        message.setFrom(new InternetAddress(MailConfig.get("mail.username")));
+        message.setRecipients(Message.RecipientType.TO, adresses(destinataires));
+        if (copie != null && !copie.isBlank()) {
+            message.setRecipients(Message.RecipientType.CC, adresses(copie));
+        }
+        message.setSubject(objet, "utf-8");
+        return message;
+    }
+
+    private static boolean envoyer(MimeMessage message) throws MessagingException {
+        Transport.send(message);
+        System.out.println("Email envoyé avec succès !");
+        return true;
+    }
+
+    private static boolean afficherErreur(MessagingException e) {
+        if (e instanceof AddressException adresse) {
+            System.out.println("Erreur : adresse invalide (" + adresse.getRef() + ")");
+        } else if (e instanceof AuthenticationFailedException) {
+            System.out.println("Erreur : authentification refusée, vérifiez mail.username et mail.password");
+        } else {
             System.out.println("Erreur d'envoi : " + e.getMessage());
         }
         return false;
@@ -108,29 +120,14 @@ public class EmailSender {
     }
 
     public static void main(String[] args) {
-        MailConfig config = new MailConfig();
-        EmailSender sender = new EmailSender(config);
-        String destinataire = config.get("mail.recipient");
-        String test = args.length > 0 ? args[0] : "tous";
-
-        switch (test) {
-            case "texte" -> sender.envoyerTexte(destinataire, "Test texte",
-                    "Bonjour, ceci est un email texte envoyé par le service de scolarité.");
-            case "cc" -> sender.envoyerTexte(args[1], args[2], "Test TO et CC",
-                    "Message envoyé à deux destinataires avec une adresse en copie.");
-            case "absent" -> sender.envoyerAvecPiece(destinataire, "Test fichier absent",
-                    "Ce message ne doit pas partir.", "inexistant.txt");
-            case "adresse" -> sender.envoyerTexte("abc", "Test adresse invalide", "Ce message ne doit pas partir.");
-            default -> {
-                sender.envoyerTexte(destinataire, "Test texte",
-                        "Bonjour, ceci est un email texte envoyé par le service de scolarité.");
-                sender.envoyerHtml(destinataire, "Test HTML",
-                        "<h1>Service de scolarité</h1>"
-                                + "<p>Votre inscription est <b>validée</b>.</p>"
-                                + "<ul><li>Filière : GI</li><li>Année : 2026-2027</li></ul>");
-                sender.envoyerAvecPiece(destinataire, "Test pièce jointe",
-                        "Veuillez trouver votre reçu en pièce jointe.", "recu.txt");
-            }
-        }
+        String destinataire = MailConfig.get("mail.recipient");
+        envoyerTexte(destinataire, "Test texte",
+                "Bonjour, ceci est un email texte envoyé par le service de scolarité.");
+        envoyerHtml(destinataire, "Test HTML",
+                "<h1>Service de scolarité</h1>"
+                        + "<p>Votre inscription est <b>validée</b>.</p>"
+                        + "<ul><li>Filière : GI</li><li>Année : 2026-2027</li></ul>");
+        envoyerAvecPiece(destinataire, "Test pièce jointe",
+                "Veuillez trouver votre reçu en pièce jointe.", "recu.txt");
     }
 }

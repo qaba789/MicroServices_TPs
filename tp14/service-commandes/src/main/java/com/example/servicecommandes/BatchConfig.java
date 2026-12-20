@@ -37,7 +37,6 @@ public class BatchConfig {
             if (commande.getQuantite() <= 0) {
                 return null;
             }
-            commande.setStatut("IMPORTEE");
             return commande;
         };
     }

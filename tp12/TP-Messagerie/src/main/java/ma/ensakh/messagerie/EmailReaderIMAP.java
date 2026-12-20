@@ -1,7 +1,6 @@
 package ma.ensakh.messagerie;
 
-import com.sun.mail.imap.IMAPFolder;
-
+import javax.mail.Address;
 import javax.mail.AuthenticationFailedException;
 import javax.mail.Flags;
 import javax.mail.Folder;
@@ -14,149 +13,162 @@ import javax.mail.Store;
 import javax.mail.search.FlagTerm;
 import javax.mail.search.SubjectTerm;
 import java.io.IOException;
-import java.util.Arrays;
 import java.util.Properties;
 
 public class EmailReaderIMAP {
 
-    private final MailConfig config;
+    public static void main(String[] args) {
+        Properties props = new Properties();
+        props.put("mail.store.protocol", "imaps");
+        props.put("mail.imaps.host", MailConfig.get("imap.host"));
+        props.put("mail.imaps.port", MailConfig.get("imap.port"));
+        props.put("mail.imaps.ssl.enable", "true");
+        props.put("mail.imaps.peek", "true");
 
-    public EmailReaderIMAP(MailConfig config) {
-        this.config = config;
-    }
-
-    private Store connecter() throws MessagingException {
-        Properties proprietes = new Properties();
-        proprietes.put("mail.store.protocol", "imaps");
-        proprietes.put("mail.imaps.peek", "true");
-        Store store = Session.getInstance(proprietes).getStore("imaps");
-        store.connect(config.get("imap.host"), Integer.parseInt(config.get("imap.port")),
-                config.get("mail.username"), config.get("mail.password"));
-        return store;
-    }
-
-    private interface Traitement {
-        void executer(Folder dossier) throws MessagingException, IOException;
-    }
-
-    private void avecDossier(String nom, int mode, Traitement traitement) {
         Store store = null;
-        Folder dossier = null;
+        Folder inbox = null;
         try {
-            store = connecter();
-            dossier = store.getFolder(nom);
-            dossier.open(mode);
-            traitement.executer(dossier);
+            Session session = Session.getInstance(props);
+            store = session.getStore("imaps");
+            store.connect(MailConfig.get("imap.host"),
+                    MailConfig.get("mail.username"), MailConfig.get("mail.password"));
+
+            inbox = store.getFolder("INBOX");
+            inbox.open(Folder.READ_ONLY);
+
+            System.out.println("\n===== BOÎTE DE RÉCEPTION =====");
+            listerMessages(inbox, 5);
+
+            System.out.println("\n===== CONTENU DU DERNIER EMAIL =====");
+            lireDernier(inbox);
+
+            System.out.println("\n===== PIÈCES JOINTES =====");
+            piecesDuMessage(inbox, "jointe");
+
+            inbox.close(false);
+            inbox.open(Folder.READ_WRITE);
+
+            System.out.println("\n===== MODIFICATION DE L'ÉTAT =====");
+            changerEtat(inbox);
+
+            inbox.close(false);
+            inbox.open(Folder.READ_ONLY);
+
+            System.out.println("\n===== RECHERCHE PAR OBJET =====");
+            rechercher(inbox, "Test");
+
+            inbox.close(false);
+            System.out.println("\n===== LISTE DES DOSSIERS IMAP =====");
+            listerDossiers(store);
         } catch (AuthenticationFailedException e) {
             System.out.println("Erreur : connexion IMAP refusée (" + e.getMessage() + ")");
         } catch (MessagingException | IOException e) {
             System.out.println("Erreur IMAP : " + e.getMessage());
         } finally {
-            fermer(dossier, store);
+            fermerDossier(inbox);
+            try {
+                if (store != null && store.isConnected()) {
+                    store.close();
+                }
+            } catch (MessagingException e) {
+                System.out.println("Erreur à la fermeture : " + e.getMessage());
+            }
         }
     }
 
-    private static void fermer(Folder dossier, Store store) {
+    private static void fermerDossier(Folder dossier) {
         try {
             if (dossier != null && dossier.isOpen()) {
                 dossier.close(false);
-            }
-            if (store != null) {
-                store.close();
             }
         } catch (MessagingException e) {
             System.out.println("Erreur à la fermeture : " + e.getMessage());
         }
     }
 
-    public void listerMessages(int nombre) {
-        avecDossier("INBOX", Folder.READ_ONLY, inbox -> {
-            int total = inbox.getMessageCount();
-            System.out.println("Total : " + total + " messages, non lus : " + inbox.getUnreadMessageCount());
-            for (int i = total; i > Math.max(0, total - nombre); i--) {
-                afficher(inbox.getMessage(i));
-            }
-        });
+    public static void listerMessages(Folder inbox, int nombre) throws MessagingException {
+        int total = inbox.getMessageCount();
+        System.out.println("Nombre de messages : " + total);
+        System.out.println("Nombre de messages non lus : " + inbox.getUnreadMessageCount());
+        if (total == 0 || nombre <= 0) {
+            return;
+        }
+        Message[] messages = inbox.getMessages(Math.max(1, total - nombre + 1), total);
+        for (int i = messages.length - 1; i >= 0; i--) {
+            afficher(messages[i]);
+        }
     }
 
-    public void lireDernier() {
-        avecDossier("INBOX", Folder.READ_ONLY, inbox -> {
-            Message message = inbox.getMessage(inbox.getMessageCount());
+    public static void lireDernier(Folder inbox) throws MessagingException, IOException {
+        int total = inbox.getMessageCount();
+        if (total == 0) {
+            System.out.println("La boîte de réception est vide");
+            return;
+        }
+        Message message = inbox.getMessage(total);
+        afficher(message);
+        System.out.println(getEmailContent(message));
+    }
+
+    public static void piecesDuMessage(Folder inbox, String objet) throws MessagingException, IOException {
+        Message[] trouves = inbox.search(new SubjectTerm(objet));
+        if (trouves.length == 0) {
+            System.out.println("Aucun message avec l'objet : " + objet);
+            return;
+        }
+        Message message = trouves[trouves.length - 1];
+        afficher(message);
+        listerPiecesJointes(message);
+    }
+
+    public static void changerEtat(Folder inbox) throws MessagingException {
+        Message[] nonLus = inbox.search(new FlagTerm(new Flags(Flags.Flag.SEEN), false));
+        if (nonLus.length == 0) {
+            System.out.println("Aucun message non lu");
+            return;
+        }
+        Message message = nonLus[nonLus.length - 1];
+        System.out.println("Objet : " + message.getSubject());
+        System.out.println("État avant modification : " + etat(message));
+        message.setFlag(Flags.Flag.SEEN, true);
+        System.out.println("État après marquage comme lu : " + etat(message));
+        message.setFlag(Flags.Flag.SEEN, false);
+        System.out.println("État après marquage comme non lu : " + etat(message));
+    }
+
+    public static void rechercher(Folder inbox, String mot) throws MessagingException {
+        Message[] trouves = inbox.search(new SubjectTerm(mot));
+        System.out.println("Nombre de messages trouvés pour « " + mot + " » : " + trouves.length);
+        for (Message message : trouves) {
             afficher(message);
-            System.out.println(getEmailContent(message));
-        });
+        }
+
+        Message[] nonLus = inbox.search(new FlagTerm(new Flags(Flags.Flag.SEEN), false));
+        System.out.println("\n===== MESSAGES NON LUS =====");
+        System.out.println("Nombre de messages non lus : " + nonLus.length);
+        for (int i = nonLus.length - 1; i >= Math.max(0, nonLus.length - 5); i--) {
+            afficher(nonLus[i]);
+        }
     }
 
-    public void piecesDuMessage(String objet) {
-        avecDossier("INBOX", Folder.READ_ONLY, inbox -> {
-            Message[] trouves = inbox.search(new SubjectTerm(objet));
-            if (trouves.length == 0) {
-                System.out.println("Aucun message avec l'objet : " + objet);
-                return;
-            }
-            Message message = trouves[trouves.length - 1];
-            afficher(message);
-            listerPiecesJointes(message);
-        });
-    }
+    public static void listerDossiers(Store store) throws MessagingException {
+        for (Folder dossier : store.getDefaultFolder().list("*")) {
+            System.out.println("- " + dossier.getFullName());
+        }
 
-    public void changerEtat() {
-        avecDossier("INBOX", Folder.READ_WRITE, inbox -> {
-            Message[] nonLus = inbox.search(new FlagTerm(new Flags(Flags.Flag.SEEN), false));
-            if (nonLus.length == 0) {
-                System.out.println("Aucun message non lu");
-                return;
-            }
-            Message message = nonLus[nonLus.length - 1];
-            System.out.println("Message : " + message.getSubject());
-            System.out.println("Avant : " + etat(message));
-            message.setFlag(Flags.Flag.SEEN, true);
-            System.out.println("Après marquage lu : " + etat(message));
-            message.setFlag(Flags.Flag.SEEN, false);
-            System.out.println("Après marquage non lu : " + etat(message));
-        });
-    }
-
-    public void rechercher(String mot) {
-        avecDossier("INBOX", Folder.READ_ONLY, inbox -> {
-            Message[] trouves = inbox.search(new SubjectTerm(mot));
-            System.out.println(trouves.length + " message(s) dont l'objet contient « " + mot + " » :");
-            for (Message message : trouves) {
-                afficher(message);
-            }
-            Message[] nonLus = inbox.search(new FlagTerm(new Flags(Flags.Flag.SEEN), false));
-            System.out.println(nonLus.length + " message(s) non lu(s), les 5 plus récents :");
-            for (int i = nonLus.length - 1; i >= Math.max(0, nonLus.length - 5); i--) {
-                afficher(nonLus[i]);
-            }
-        });
-    }
-
-    public void listerDossiers() {
-        Store store = null;
-        Folder envoyes = null;
+        Folder envoyes = store.getFolder("[Gmail]/Sent Mail");
         try {
-            store = connecter();
-            String nomEnvoyes = null;
-            System.out.println("Dossiers du compte :");
-            for (Folder dossier : store.getDefaultFolder().list("*")) {
-                System.out.println("  " + dossier.getFullName());
-                if (Arrays.asList(((IMAPFolder) dossier).getAttributes()).contains("\\Sent")) {
-                    nomEnvoyes = dossier.getFullName();
-                }
-            }
-            if (nomEnvoyes == null) {
+            if (!envoyes.exists()) {
                 System.out.println("Dossier des messages envoyés introuvable");
                 return;
             }
-            envoyes = store.getFolder(nomEnvoyes);
             envoyes.open(Folder.READ_ONLY);
-            Message dernier = envoyes.getMessage(envoyes.getMessageCount());
-            System.out.println("Dernier message de " + nomEnvoyes + " : " + dernier.getSubject());
-        } catch (MessagingException e) {
-            System.out.println("Erreur IMAP : " + e.getMessage());
+            if (envoyes.getMessageCount() > 0) {
+                Message dernier = envoyes.getMessage(envoyes.getMessageCount());
+                System.out.println("Dernier message de " + envoyes.getFullName() + " : " + dernier.getSubject());
+            }
         } finally {
-            fermer(envoyes, store);
+            fermerDossier(envoyes);
         }
     }
 
@@ -171,9 +183,6 @@ public class EmailReaderIMAP {
                 Part sousPartie = multipart.getBodyPart(i);
                 if (Part.ATTACHMENT.equalsIgnoreCase(sousPartie.getDisposition())) {
                     continue;
-                }
-                if (part.isMimeType("multipart/alternative") && sousPartie.isMimeType("text/plain")) {
-                    return getEmailContent(sousPartie);
                 }
                 contenu.append(getEmailContent(sousPartie));
             }
@@ -197,40 +206,16 @@ public class EmailReaderIMAP {
     }
 
     private static void afficher(Message message) throws MessagingException {
-        System.out.println("  [" + etat(message) + "] " + message.getSentDate() + " | "
-                + Arrays.toString(message.getFrom()) + " | " + message.getSubject());
+        Address[] from = message.getFrom();
+        System.out.println("--------------------");
+        System.out.println("De : " + (from != null && from.length > 0 ? from[0] : "Inconnu"));
+        System.out.println("Objet : " + message.getSubject());
+        System.out.println("Date : " + message.getSentDate());
+        System.out.println("État : " + etat(message));
     }
 
     private static String etat(Message message) throws MessagingException {
         return message.isSet(Flags.Flag.SEEN) ? "Lu" : "Non lu";
     }
 
-    public static void main(String[] args) {
-        EmailReaderIMAP lecteur = new EmailReaderIMAP(new MailConfig());
-        String test = args.length > 0 ? args[0] : "tous";
-        if (test.equals("tous") || test.equals("boite")) {
-            System.out.println("=== Boîte de réception (3.1, 3.2)");
-            lecteur.listerMessages(5);
-        }
-        if (test.equals("tous") || test.equals("contenu")) {
-            System.out.println("=== Contenu du message le plus récent (3.3)");
-            lecteur.lireDernier();
-        }
-        if (test.equals("tous") || test.equals("pieces")) {
-            System.out.println("=== Pièces jointes (3.4)");
-            lecteur.piecesDuMessage("jointe");
-        }
-        if (test.equals("tous") || test.equals("etat")) {
-            System.out.println("=== Changement d'état (3.5)");
-            lecteur.changerEtat();
-        }
-        if (test.equals("tous") || test.equals("recherche")) {
-            System.out.println("=== Recherche (3.6)");
-            lecteur.rechercher("Test");
-        }
-        if (test.equals("tous") || test.equals("dossiers")) {
-            System.out.println("=== Dossiers (3.7)");
-            lecteur.listerDossiers();
-        }
-    }
 }

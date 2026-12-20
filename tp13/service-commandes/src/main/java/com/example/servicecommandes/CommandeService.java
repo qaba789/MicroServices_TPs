@@ -30,8 +30,8 @@ public class CommandeService {
         this.commandeRepo = commandeRepo;
         this.stockRepo = stockRepo;
         this.jms = jms;
-        commandes.add(new Commande(42L, "Societe Atlas", 3L, 1, new BigDecimal("1899.00"), "VALIDEE"));
-        commandes.add(new Commande(7L, "Librairie Al Qalam", 2L, 4, new BigDecimal("62.00"), "VALIDEE"));
+        commandes.add(new Commande(42L, "Client 1", 3L, 1, new BigDecimal("1899.00"), "VALIDEE"));
+        commandes.add(new Commande(7L, "Client 2", 2L, 4, new BigDecimal("62.00"), "VALIDEE"));
     }
 
     public GetCommandeResponse chercher(Long id) {

@@ -1,6 +1,6 @@
 package com.example.produits;
 
-import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -14,7 +14,6 @@ import org.springframework.web.bind.annotation.RestController;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -29,14 +28,14 @@ public class ProduitController {
     private final Map<Long, ProduitV2> produits = new ConcurrentHashMap<>();
     private final AtomicLong sequence = new AtomicLong();
 
-    @GetMapping({"/api/produits", "/api/v1/produits"})
+    @GetMapping(value = {"/api/produits", "/api/v1/produits"}, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<List<Produit>> listerV1() {
-        return v1(new ArrayList<>(produits.values()).stream().map(ProduitV2::versV1).toList());
+        return v1(HttpStatus.OK, produits.values().stream().map(ProduitV2::versV1).toList());
     }
 
-    @GetMapping({"/api/v2/produits"})
+    @GetMapping("/api/v2/produits")
     public List<ProduitV2> listerV2() {
-        return new ArrayList<>(produits.values());
+        return List.copyOf(produits.values());
     }
 
     @GetMapping(value = "/api/produits", headers = "X-API-Version=2")
@@ -52,7 +51,7 @@ public class ProduitController {
     @GetMapping({"/api/produits/{id}", "/api/v1/produits/{id}"})
     public ResponseEntity<Produit> detail(@PathVariable Long id) {
         ProduitV2 produit = produits.get(id);
-        return produit == null ? ResponseEntity.notFound().build() : v1(produit.versV1());
+        return produit == null ? v1(HttpStatus.NOT_FOUND, null) : v1(HttpStatus.OK, produit.versV1());
     }
 
     @GetMapping("/api/v2/produits/{id}")
@@ -64,13 +63,13 @@ public class ProduitController {
     @PostMapping({"/api/produits", "/api/v1/produits"})
     public ResponseEntity<Produit> creer(@RequestBody Produit produit) {
         ProduitV2 cree = ajouter(new ProduitV2(null, produit.getNom(), produit.getPrix(), produit.getStock(), null));
-        return ResponseEntity.status(HttpStatus.CREATED).headers(entetesV1()).body(cree.versV1());
+        return v1(HttpStatus.CREATED, cree.versV1());
     }
 
     @DeleteMapping("/api/produits/{id}")
     @PreAuthorize("hasAuthority('SCOPE_produits.write')")
     public ResponseEntity<Void> supprimer(@PathVariable Long id) {
-        return produits.remove(id) == null ? ResponseEntity.notFound().build() : ResponseEntity.noContent().build();
+        return produits.remove(id) == null ? v1(HttpStatus.NOT_FOUND, null) : v1(HttpStatus.NO_CONTENT, null);
     }
 
     public ProduitV2 ajouter(ProduitV2 produit) {
@@ -80,14 +79,10 @@ public class ProduitController {
         return cree;
     }
 
-    private static <T> ResponseEntity<T> v1(T corps) {
-        return ResponseEntity.ok().headers(entetesV1()).body(corps);
-    }
-
-    private static HttpHeaders entetesV1() {
-        HttpHeaders entetes = new HttpHeaders();
-        entetes.add("Deprecation", "true");
-        entetes.add("Sunset", SUNSET);
-        return entetes;
+    private static <T> ResponseEntity<T> v1(HttpStatus statut, T corps) {
+        return ResponseEntity.status(statut)
+                .header("Deprecation", "true")
+                .header("Sunset", SUNSET)
+                .body(corps);
     }
 }

@@ -12,11 +12,11 @@ public class DonneesInitiales {
     @Bean
     CommandLineRunner initialiserProduits(ProduitController controller) {
         return args -> {
-            controller.creer(new Produit(null, "Clavier", new BigDecimal("29.90"), 50));
-            controller.creer(new Produit(null, "Souris", new BigDecimal("15.50"), 80));
-            controller.creer(new Produit(null, "Ecran 27 pouces", new BigDecimal("1899.00"), 10));
-            controller.creer(new Produit(null, "Casque audio", new BigDecimal("349.00"), 25));
-            controller.creer(new Produit(null, "Ordinateur portable", new BigDecimal("8999.00"), 5));
+            controller.creer(new Produit(null, "Produit 1", new BigDecimal("29.90"), 50));
+            controller.creer(new Produit(null, "Produit 2", new BigDecimal("15.50"), 80));
+            controller.creer(new Produit(null, "Produit 3", new BigDecimal("1899.00"), 10));
+            controller.creer(new Produit(null, "Produit 4", new BigDecimal("349.00"), 25));
+            controller.creer(new Produit(null, "Produit 5", new BigDecimal("8999.00"), 5));
         };
     }
 }

@@ -71,14 +71,16 @@ public class IntegrationConfig {
         throw new CommandeRejeteeException("Quantite invalide : " + commande.getQuantite());
     }
 
-    @ServiceActivator(inputChannel = "commandesPrioritaires")
-    public void prioritaire(Message<Produit> message) {
+    @ServiceActivator(inputChannel = "commandesPrioritaires", outputChannel = "produitConfirmation")
+    public Produit prioritaire(Message<Produit> message) {
         log.info("[commandesPrioritaires] {}", message.getHeaders().get("commande"));
+        return message.getPayload();
     }
 
-    @ServiceActivator(inputChannel = "commandesStandard")
-    public void standard(Message<Produit> message) {
+    @ServiceActivator(inputChannel = "commandesStandard", outputChannel = "produitConfirmation")
+    public Produit standard(Message<Produit> message) {
         log.info("[commandesStandard] {}", message.getHeaders().get("commande"));
+        return message.getPayload();
     }
 
     @Bean
@@ -90,9 +92,15 @@ public class IntegrationConfig {
                         .uriVariable("id", "payload.produitId")
                         .httpMethod(HttpMethod.GET)
                         .expectedResponseType(Produit.class))
-                .wireTap(sf -> sf.route(Message.class, IntegrationConfig::montantEleve,
+                .route(Message.class, IntegrationConfig::montantEleve,
                         r -> r.channelMapping(true, "commandesPrioritaires")
-                                .channelMapping(false, "commandesStandard")))
+                                .channelMapping(false, "commandesStandard"))
+                .get();
+    }
+
+    @Bean
+    IntegrationFlow fluxConfirmation() {
+        return IntegrationFlow.from("produitConfirmation")
                 .transform(Produit.class, p -> new Confirmation(p.getNom()))
                 .get();
     }

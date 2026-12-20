@@ -25,7 +25,7 @@ public class Demonstrations implements CommandLineRunner {
     @Override
     public void run(String... args) {
         Message<Commande> message = MessageBuilder
-                .withPayload(new Commande("Societe Atlas", 1L, 2))
+                .withPayload(new Commande("Client 1", 1L, 2))
                 .setHeader("origine", "portail-web")
                 .build();
         log.info("[C2] id = {}", message.getHeaders().getId());

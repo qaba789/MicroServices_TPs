@@ -22,7 +22,7 @@ public class DemonstrationJta implements CommandLineRunner {
 
     @Override
     public void run(String... args) {
-        Commande commande = new Commande(null, "Societe Atlas", 1L, 2, null, null);
+        Commande commande = new Commande(null, "Client 1", 1L, 2, null, null);
         afficher("Etat initial");
         try {
             service.passerCommande(commande, true);
@@ -30,8 +30,6 @@ public class DemonstrationJta implements CommandLineRunner {
             log.info("[JTA] transaction annulee : {}", e.getMessage());
         }
         afficher("Apres l'echec");
-        service.passerCommande(commande, false);
-        afficher("Apres la commande validee");
     }
 
     private void afficher(String etape) {
